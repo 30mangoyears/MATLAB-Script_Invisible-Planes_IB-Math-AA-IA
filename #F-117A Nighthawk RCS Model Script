@@ -1,0 +1,109 @@
+###Invisible Planes: Mapping the Radar Cross Section of the F-117A Nighthawk as a Polar Plot of Detectability###
+#F-117A Nighthawk RCS Model Script
+clear all; close all; clc;
+#Define parameters
+a = 0.60;      % half-width [m]
+h = 0.70;      % height [m]
+lambda = 0.03; % wavelength [m] (X-band)
+#Define vertices 
+##Tip
+T = [0, 0, h];
+##Base vertices
+p1 = [-a, -a, 0];
+p2 = [a, -a, 0];
+p3 = [a, a, 0];
+p4 = [-a, a, 0];
+#Calculate facet normals and facet areas
+##Function to get normal and area for triangle (T, v1, v2)
+calcFacet = @(v1, v2) deal(cross(v1-T, v2-T), ...
+    0.5*norm(cross(v1-T, v2-T)));
+[n1, A1] = calcFacet(p1, p2);  % Front face facet
+[n2, A2] = calcFacet(p2, p3);  % Right face facet
+[n3, A3] = calcFacet(p3, p4);  % Back face facet
+[n4, A4] = calcFacet(p4, p1);  % Left face facet
+#Normalize normals
+n1 = n1/norm(n1);
+n2 = n2/norm(n2);
+n3 = n3/norm(n3);
+n4 = n4/norm(n4);
+#All facets have same area (A = 0.533 m²)
+A = A1; % 0.533 m²
+#RCS Calculation
+azimuth_deg = 0:0.5:360;  % 0.5-degree resolution
+azimuth_rad = deg2rad(azimuth_deg);
+rcs_total = zeros(size(azimuth_deg));
+for i = 1:length(azimuth_deg)
+    phi = azimuth_rad(i);
+    ##Radar direction vector (ground-based, horizontal)
+    k = [cos(phi), sin(phi), 0];
+    ##Check each facet
+    facets = {n1, n2, n3, n4};
+    rcs_facets = zeros(1,4);
+    for f = 1:4
+        n = facets{f};
+        ###1. Front-side condition (illuminated)
+        if dot(k, n) >= 0
+            continue; % Facet not illuminated
+        end
+        ###2. Reflection vector
+        r = k - 2*dot(k, n)*n
+        ###3. Specular condition (backscatter alignment)
+        alignment = dot(r, -k);
+        if alignment < 0.90  % tau tolerance
+            continue;
+        end
+        ###4. Calculate facet RCS
+        theta = acos(abs(dot(k, n)));  % Incidence angle
+        sigma = (4*pi*A^2/lambda^2) * (cos(theta))^2;
+        rcs_facets(f) = sigma;
+    end
+    ##Incoherent sum 
+    rcs_total(i) = sum(rcs_facets);
+end % <-- ends loop over azimuth angles
+#Display min/max RCS
+##fprintf('Max RCS = %e m² = %.2f dBsm\n', max(rcs_total), 10*log10(max(rcs_total)+1e-20));
+##printf('Min RCS = %e m² = %.2f dBsm\n', min(rcs_total), 10*log10(min(rcs_total)+1e-20));
+#Generate polar plot 
+figure('Position', [100, 100, 800, 600]);
+polarplot(azimuth_rad, 10*log10(rcs_total + 1e-10), 'b-', 'LineWidth', 2);
+title('RCS Polar Plot: F-117 Pyramidal Nose Model', 'FontSize', 14);
+rlim([-40 20]);  
+#Save the figure
+saveas(gcf, 'RCS_Polar_Plot.png');
+saveas(gcf, 'RCS_Polar_Plot.pdf');
+#Creates 3D Visualization of Model (Figure 5)
+figure('Position', [100, 100, 800, 400]);
+#Subplot 1: 3D wireframe
+subplot(1,2,1);
+vertices = [p1; p2; p3; p4; T];
+faces = [1 2 5; 2 3 5; 3 4 5; 4 1 5];  % Triangular facets
+patch('Faces', faces, 'Vertices', vertices, ...
+      'FaceAlpha', 0.3, 'EdgeColor', 'b', 'LineWidth', 1.5);
+hold on;
+plot3([0 0.5], [0 0], [0 0], 'r-', 'LineWidth', 2); % x-axis
+plot3([0 0], [0 0.5], [0 0], 'g-', 'LineWidth', 2); % y-axis  
+plot3([0 0], [0 0], [0 0.5], 'k-', 'LineWidth', 2); % z-axis
+axis equal; grid on; view(135, 30);
+xlabel('X'); ylabel('Y'); zlabel('Z');
+title('Pyramidal Nose Geometry');
+#Subplot 2: RCS vs. Azimuth (rectangular plot)
+subplot(1,2,2);
+plot(azimuth_deg, 10*log10(rcs_total + 1e-10), 'b-', 'LineWidth', 2);
+xlabel('Azimuth Angle (degrees)');
+ylabel('RCS (dBsm)');
+grid on;
+title('RCS vs. Azimuth Angle');
+xlim([0 360]);
+saveas(gcf, 'Geometry_and_RCS.png');
+#Display Key Results in Command Window
+fprintf('=== F-117 RCS MODEL RESULTS ===\n');
+fprintf('Facet Area: A = %.3f m²\n', A);
+fprintf('Peak RCS values:\n');
+#Find peaks 
+[peaks, locs] = findpeaks(rcs_total, 'MinPeakHeight', max(rcs_total)*0.5);
+for p = 1:length(peaks)
+    fprintf('  Peak %d: %.1f m² at φ = %.1f°\n', ...
+            p, peaks(p), azimuth_deg(locs(p)));
+end
+fprintf('\nMin RCS: %.6f m² (%.1f dBsm)\n', ...
+        min(rcs_total), 10*log10(min(rcs_total) + 1e-10));
